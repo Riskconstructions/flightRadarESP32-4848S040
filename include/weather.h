@@ -10,8 +10,19 @@ struct ForecastDay {
   float rainChance = NAN;                // per cent
 };
 
+struct ForecastHour {
+  char time[6] = "";                     // local, "14:00"
+  int code = -1;
+  bool day = true;
+  float temp = NAN, feels = NAN;         // Celsius
+  float rainChance = NAN, rainMm = NAN;  // per cent, millimetres in the hour
+  float wind = NAN, gust = NAN, windFrom = NAN;   // knots, knots, degrees
+  float cloud = NAN, humidity = NAN;     // per cent
+};
+
 struct Weather {
   static constexpr int DAYS = 4;         // today and the next three
+  static constexpr int HOURS = 24;       // from the current hour
   bool valid = false;                    // false until the first good reply
   bool failed = false;                   // the latest attempt did not work
   uint32_t fetchedMs = 0;
@@ -22,6 +33,8 @@ struct Weather {
   float wind = NAN, gust = NAN, windFrom = NAN, visibility = NAN;
   char sunrise[6] = "", sunset[6] = "";  // local time, "08:04"
   ForecastDay days[DAYS];
+  int hourCount = 0;
+  ForecastHour hours[HOURS];
 };
 
 const char* weatherText(int code);

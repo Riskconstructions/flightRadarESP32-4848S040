@@ -41,7 +41,7 @@ static void clockPart(char (&dst)[6], const char* iso) {
 bool parseWeather(const char* json, size_t len, Weather& out) {
   JsonDocument doc;
   if (deserializeJson(doc, json, len)) return false;
-  JsonObjectConst c = doc["current"], d = doc["daily"];
+  JsonObjectConst c = doc["current"], d = doc["daily"], h = doc["hourly"];
   if (!c["temperature_2m"].is<float>()) return false;
 
   Weather w;
@@ -68,6 +68,28 @@ bool parseWeather(const char* json, size_t len, Weather& out) {
     f.low        = d["temperature_2m_min"][i] | NAN;
     f.rainChance = d["precipitation_probability_max"][i] | NAN;
   }
+
+  // Hourly data starts at midnight; skip to the hour we are in.
+  JsonArrayConst times = h["time"];
+  const char* nowIso = c["time"] | "";
+  size_t first = 0;
+  if (strlen(nowIso) >= 13)
+    while (first < times.size() && strncmp(times[first] | "", nowIso, 13) < 0) first++;
+  for (size_t i = first; i < times.size() && w.hourCount < Weather::HOURS; i++) {
+    ForecastHour& f = w.hours[w.hourCount++];
+    clockPart(f.time, times[i] | "");
+    f.code       = h["weather_code"][i] | -1;
+    f.day        = (h["is_day"][i] | 1) != 0;
+    f.temp       = h["temperature_2m"][i] | NAN;
+    f.feels      = h["apparent_temperature"][i] | NAN;
+    f.rainChance = h["precipitation_probability"][i] | NAN;
+    f.rainMm     = h["precipitation"][i] | NAN;
+    f.wind       = h["wind_speed_10m"][i] | NAN;
+    f.gust       = h["wind_gusts_10m"][i] | NAN;
+    f.windFrom   = h["wind_direction_10m"][i] | NAN;
+    f.cloud      = h["cloud_cover"][i] | NAN;
+    f.humidity   = h["relative_humidity_2m"][i] | NAN;
+  }
   out = w;
   return true;
 }
@@ -91,11 +113,13 @@ static TaskHandle_t task;
 static bool fetch(const Home& home, Weather& w) {
   if (WiFi.status() != WL_CONNECTED) return false;
   // Two decimals place it within about 1 km, which is as fine as the forecast.
-  char url[640];
+  char url[1024];
   snprintf(url, sizeof url,
            "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f"
            "&current=temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,is_day,weather_code,"
            "cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility"
+           "&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,"
+           "cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,is_day"
            "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
            "&wind_speed_unit=kn&timezone=auto&forecast_days=%d",
            (double)home.lat, (double)home.lon, Weather::DAYS);
@@ -104,7 +128,7 @@ static bool fetch(const Home& home, Weather& w) {
   HTTPClient http;
   http.setConnectTimeout(8000);
   http.setTimeout(8000);
-  http.setUserAgent("esp32-aircraft-radar/1.2");
+  http.setUserAgent("esp32-aircraft-radar/1.3");
   if (!http.begin(client, url)) return false;
   int code = http.GET();
   bool ok = false;
@@ -138,7 +162,7 @@ static void weatherTask(void*) {
 
 void weatherBegin() {
   lock = xSemaphoreCreateMutex();
-  xTaskCreatePinnedToCore(weatherTask, "weather", 10240, nullptr, 1, &task, 0);
+  xTaskCreatePinnedToCore(weatherTask, "weather", 12288, nullptr, 1, &task, 0);
 }
 
 Weather weatherNow() {
