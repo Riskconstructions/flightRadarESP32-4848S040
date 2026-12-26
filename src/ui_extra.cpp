@@ -1,4 +1,5 @@
 #include "ui_extra.h"
+#include <algorithm>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -403,7 +404,7 @@ void drawAircraftFull(LGFX_Sprite& g, const Aircraft& a, const Route& route, flo
   }
 
   static constexpr int COLX[3] = { 16, 168, 320 }, CW = 142, ROW0 = 98, STEP = 36;
-  auto at = [&](int col, int row, const char* label, const char* value, int w = CW, uint32_t colour = TEXT) {
+  auto at = [&](int col, int row, const char* label, const char* value, int w = 142, uint32_t colour = TEXT) {
     cell(g, COLX[col], ROW0 + row * STEP, label, value, w, colour);
   };
 
