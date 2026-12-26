@@ -1,0 +1,67 @@
+name: Build firmware
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('platformio.ini') }}
+      - run: pip install platformio
+      - run: pio run
+      - name: Collect the firmware
+        run: |
+          mkdir out
+          test -s .pio/build/esp32-4848S040/firmware_merged.bin
+          cp .pio/build/esp32-4848S040/firmware_merged.bin out/radar-esp32-4848S040-install.bin
+          cp .pio/build/esp32-4848S040/firmware.bin out/radar-esp32-4848S040-app-only.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: out/*
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+
+  installer-page:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: out
+      - name: Assemble the page
+        run: |
+          mkdir site
+          cp docs/index.html docs/manifest.json site/
+          cp out/radar-esp32-4848S040-install.bin site/firmware.bin
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

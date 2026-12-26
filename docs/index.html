@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang='en'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>Aircraft radar installer</title>
+<script type='module' src='https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module'></script>
+<style>
+body{font-family:system-ui,sans-serif;max-width:640px;margin:2rem auto;padding:0 1rem;line-height:1.5;background:#0b130e;color:#e8f5ec}
+a{color:#5cff8f}
+button{background:#5cff8f;color:#000;border:0;border-radius:8px;padding:12px 24px;font-size:1rem;cursor:pointer}
+</style>
+</head>
+<body>
+<h1>Aircraft radar installer</h1>
+<p>Put the live aircraft radar on a Guition ESP32-4848S040 straight from your browser.</p>
+<ol>
+<li>Plug the board into this computer with a USB-C data cable.</li>
+<li>Click Install and choose the board's serial port.</li>
+<li>When it finishes the board restarts. Choose your Wi-Fi and location on its screen, and change anything else in Settings.</li>
+</ol>
+<esp-web-install-button manifest='manifest.json'>
+<button slot='activate'>Install</button>
+</esp-web-install-button>
+<p>You need Chrome or Edge on a desktop computer or Android. If the board is not listed, hold BOOT, tap RESET, release BOOT, then try again.</p>
+<p>Not for navigation or collision avoidance. Source code and licence: <a href='https://github.com/Riskconstructions/flightRadarESP32-4848S040'>GitHub</a>.</p>
+</body>
+</html>

@@ -7,6 +7,8 @@ static Preferences prefs;
 static SemaphoreHandle_t lock;
 static Home home;
 static WifiLogin login;
+static Options options;
+static uint32_t optionsStamp = 1;
 
 // Fingerprints of what config.h says, kept beside the saved choices so that
 // editing config.h and uploading again takes effect.
@@ -19,6 +21,19 @@ static uint32_t homeFingerprint() {
   char buf[48];
   snprintf(buf, sizeof buf, "%.5f,%.5f", (double)HOME_LAT, (double)HOME_LON);
   return fingerprint(buf);
+}
+
+static Options defaultOptions() {
+  Options o;
+  o.brightness = BRIGHTNESS;
+  o.rotation = SCREEN_ROTATION;
+  o.sweepSeconds = (uint8_t)SWEEP_SECONDS;
+  o.airfields = SHOW_AIRFIELDS;
+  o.onGround = SHOW_ON_GROUND;
+  strlcpy(o.printerIp, BAMBU_IP, sizeof o.printerIp);
+  strlcpy(o.printerSerial, BAMBU_SERIAL, sizeof o.printerSerial);
+  strlcpy(o.printerCode, BAMBU_ACCESS_CODE, sizeof o.printerCode);
+  return o;
 }
 
 void settingsBegin() {
@@ -43,6 +58,16 @@ void settingsBegin() {
     home.lon = HOME_LON;
     home.set = home.lat != 0 || home.lon != 0;             // 0, 0 is the placeholder
   }
+
+  options = defaultOptions();
+  if (prefs.isKey("bright")) options.brightness = prefs.getUChar("bright");
+  if (prefs.isKey("rot")) options.rotation = prefs.getUChar("rot") & 3;
+  if (prefs.isKey("sweep")) options.sweepSeconds = prefs.getUChar("sweep");
+  if (prefs.isKey("fields")) options.airfields = prefs.getBool("fields");
+  if (prefs.isKey("ground")) options.onGround = prefs.getBool("ground");
+  if (prefs.isKey("bIp")) prefs.getString("bIp", options.printerIp, sizeof options.printerIp);
+  if (prefs.isKey("bSerial")) prefs.getString("bSerial", options.printerSerial, sizeof options.printerSerial);
+  if (prefs.isKey("bCode")) prefs.getString("bCode", options.printerCode, sizeof options.printerCode);
 }
 
 Home homeNow() {
@@ -74,4 +99,28 @@ void saveWifiLogin(const WifiLogin& l) {
   prefs.putString("ssid", l.ssid);
   prefs.putString("password", l.password);
   prefs.putUInt("wifiCfg", wifiFingerprint());
+}
+
+Options optionsNow() {
+  xSemaphoreTake(lock, portMAX_DELAY);
+  Options o = options;
+  xSemaphoreGive(lock);
+  return o;
+}
+
+uint32_t optionsVersion() { return optionsStamp; }
+
+void saveOptions(const Options& o) {
+  xSemaphoreTake(lock, portMAX_DELAY);
+  options = o;
+  optionsStamp++;
+  xSemaphoreGive(lock);
+  prefs.putUChar("bright", o.brightness);
+  prefs.putUChar("rot", o.rotation);
+  prefs.putUChar("sweep", o.sweepSeconds);
+  prefs.putBool("fields", o.airfields);
+  prefs.putBool("ground", o.onGround);
+  prefs.putString("bIp", o.printerIp);
+  prefs.putString("bSerial", o.printerSerial);
+  prefs.putString("bCode", o.printerCode);
 }

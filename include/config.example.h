@@ -1,7 +1,9 @@
-// Copy this file to config.h, in this folder. Wi-Fi and location can be filled in
-// there, or left as they are and chosen on the screen.
-// config.h is ignored by git, so your password and position stay private.
-// Everything you are likely to want to change is in this file.
+// Optional. Copy this file to config.local.h, in this folder, to change the
+// defaults of your own build. Only the lines you keep are used; anything you
+// delete falls back to the default in config.h.
+// You do not need this to get started: Wi-Fi, location, display and printer
+// details can all be set on the device, in Settings.
+// config.local.h is ignored by git, so your password and position stay private.
 #pragma once
 
 // ---- Wi-Fi (2.4 GHz only: the ESP32-S3 has no 5 GHz radio) ----
@@ -19,7 +21,7 @@
 #define RANGE_STEPS_KM     { 5, 10, 25, 50, 100, 200, 400 }
 #define DEFAULT_RANGE_KM   50      // first boot only; the last one used is remembered
 
-// ---- Display ----
+// ---- Display (also changeable on the device) ----
 #define SWEEP_SECONDS      6.0f    // time for one turn of the (decorative) arm
 #define BRIGHTNESS         200     // backlight, 0-255
 #define SCREEN_ROTATION    0       // 0-3, quarter turns, to suit how it is mounted
@@ -31,14 +33,9 @@
 // request per second, so do not go below 2000.
 #define POLL_INTERVAL_MS   5000
 
-// ---- Bambu Lab A1 printer (optional) ----
-// Fill in all three to enable the printer screen (swipe left past the hourly
-// forecast). The board talks to the printer on your local network, so both must
-// be on the same Wi-Fi. Leave them empty to show a set-up message instead.
+// ---- Bambu Lab A1 printer (also changeable on the device) ----
 // IP address and access code: on the printer, Settings > WLAN (or Network).
 // Serial number: Settings > Device, or the sticker on the printer.
-// If no data arrives, turn on LAN Only Mode (and Developer Mode if your
-// firmware has it) in the same menu.
 #define BAMBU_IP           ""      // e.g. "192.168.1.50"
-#define BAMBU_SERIAL       ""      // e.g. "0309DA123456789"
+#define BAMBU_SERIAL       ""
 #define BAMBU_ACCESS_CODE  ""      // 8 characters
