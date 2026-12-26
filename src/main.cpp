@@ -1,4 +1,5 @@
-// Aircraft radar for the Guition ESP32-4848S040. Settings are in include/config.h.
+// Aircraft radar for the Guition ESP32-4848S040. Settings are on the device;
+// build-time defaults are in include/config.h.
 #include <Arduino.h>
 #include <Preferences.h>
 #include "board.h"
@@ -6,6 +7,7 @@
 #include "feed.h"
 #include "net.h"
 #include "ogn.h"
+#include "options_ui.h"
 #include "printer.h"
 #include "route.h"
 #include "settings.h"
@@ -13,10 +15,6 @@
 #include "ui.h"
 #include "ui_extra.h"
 #include "weather.h"
-
-#ifndef SHOW_AIRFIELDS          // lets a config.h from the first version still work
-#define SHOW_AIRFIELDS true
-#endif
 
 // data/airfields.bin, built into the program
 extern const uint8_t airfieldsStart[] asm("_binary_data_airfields_bin_start");
@@ -33,12 +31,14 @@ static std::vector<Aircraft> fromAdsb, fromOgn, aircraft;     // the last is wha
 static Source source = Source::Both;
 static int rangeIndex = 0;
 // Side by side: settings, radar, weather, hourly forecast, printer. The two
-// aircraft screens open from the radar.
-enum class Screen : uint8_t { Radar, Details, AircraftFull, Weather, Hourly, Printer, Setup };
+// aircraft screens open from the radar, and the options from the settings menu.
+enum class Screen : uint8_t { Radar, Details, AircraftFull, Weather, Hourly, Printer, Setup, Options };
 static Screen screen = Screen::Radar;
 static int hourlyPage = 0;
 static Aircraft selected;
 static uint32_t selectedSeenMs = 0;
+static uint32_t optionsSeen = 0;
+static uint8_t rotationNow = 0;
 
 static void setRange(int index) {
   index = constrain(index, 0, RANGE_COUNT - 1);
@@ -70,7 +70,15 @@ static void openMissing() {
 static void onTap(int x, int y) {
   switch (screen) {
     case Screen::Setup:
-      setupTap(x, y);
+      if (setupPage() == SetupPage::Menu && inBox(OPTIONS_CHIP, x, y, 0)) {
+        optionsOpen();
+        screen = Screen::Options;
+      } else {
+        setupTap(x, y);
+      }
+      return;
+    case Screen::Options:
+      if (!optionsTap(x, y)) openSetup(SetupPage::Menu);
       return;
     case Screen::Weather:
       if (inBox(CHIP_RIGHT, x, y)) screen = Screen::Hourly;
@@ -132,6 +140,7 @@ static void onSwipe(bool left) {
       screen = left ? Screen::Radar : Screen::Details;
       break;
     case Screen::Setup: setupSwipe(left); break;
+    case Screen::Options: break;
   }
 }
 
@@ -189,9 +198,13 @@ static void handleGestures() {
 
 void setup() {
   Serial.begin(115200);
+  settingsBegin();
+  Options opts = optionsNow();
+  optionsSeen = optionsVersion();
+  rotationNow = opts.rotation;
   lcd.init();
-  lcd.setRotation(SCREEN_ROTATION);
-  lcd.setBrightness(BRIGHTNESS);
+  lcd.setRotation(opts.rotation);
+  lcd.setBrightness(opts.brightness);
 
   canvas.setColorDepth(16);
   canvas.setPsram(true);
@@ -201,7 +214,6 @@ void setup() {
     while (true) delay(1000);
   }
 
-  settingsBegin();
   prefs.begin("radar");
   float saved = prefs.getFloat("range", DEFAULT_RANGE_KM);
   for (int i = 0; i < RANGE_COUNT; i++)
@@ -234,6 +246,16 @@ void loop() {
     }
   }
 
+  Options opts = optionsNow();
+  if (optionsSeen != optionsVersion()) {                      // changed on the options screen
+    optionsSeen = optionsVersion();
+    lcd.setBrightness(opts.brightness);
+    if (opts.rotation != rotationNow) {
+      rotationNow = opts.rotation;
+      lcd.setRotation(opts.rotation);
+    }
+  }
+
   bool changed = feedTake(fromAdsb);
   changed |= ognTake(fromOgn);
   if (changed) {
@@ -251,6 +273,9 @@ void loop() {
   Home home = homeNow();
   if (screen == Screen::Setup) {
     drawSetup(canvas);
+    if (setupPage() == SetupPage::Menu) drawChip(canvas, OPTIONS_CHIP, "Display and printer settings >");
+  } else if (screen == Screen::Options) {
+    drawOptions(canvas);
   } else if (screen == Screen::Weather) {
     Weather w = weatherNow();
     drawWeather(canvas, w, millis());      // after weatherNow, so never earlier than its time stamp
@@ -274,15 +299,15 @@ void loop() {
       drawAircraftFull(canvas, selected, route, home.lat, home.lon, lost, now);
     }
   } else {
-    const uint32_t turn = SWEEP_SECONDS * 1000;
+    const uint32_t turn = max<uint32_t>(1, opts.sweepSeconds) * 1000;
     RadarInfo info;
     info.rangeKm = RANGES[rangeIndex];
     info.homeLat = home.lat;
     info.homeLon = home.lon;
     info.sweepDeg = (now % turn) * 360.0f / turn;
-    info.showGround = SHOW_ON_GROUND;
+    info.showGround = opts.onGround;
     info.mode = source;
-    info.airfields = SHOW_AIRFIELDS ? (const Airfield*)airfieldsStart : nullptr;
+    info.airfields = opts.airfields ? (const Airfield*)airfieldsStart : nullptr;
     info.airfieldCount = (airfieldsEnd - airfieldsStart) / sizeof(Airfield);
     info.canZoomIn = rangeIndex > 0;
     info.canZoomOut = rangeIndex < RANGE_COUNT - 1;

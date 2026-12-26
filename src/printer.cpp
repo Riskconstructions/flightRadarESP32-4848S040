@@ -137,17 +137,7 @@ bool parsePrinterReport(const char* json, size_t len, PrinterState& st) {
 #include <PubSubClient.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
-#include "config.h"
-
-#ifndef BAMBU_IP               // lets a config.h from an earlier version still work
-#define BAMBU_IP ""
-#endif
-#ifndef BAMBU_SERIAL
-#define BAMBU_SERIAL ""
-#endif
-#ifndef BAMBU_ACCESS_CODE
-#define BAMBU_ACCESS_CODE ""
-#endif
+#include "settings.h"
 
 static constexpr uint32_t VIEW_GRACE_MS = 20000, RETRY_MS = 8000, REFRESH_MS = 60000;
 
@@ -155,9 +145,11 @@ static PrinterState state;          // written only by the printer task, under `
 static SemaphoreHandle_t lock;
 static volatile uint32_t lastViewMs = 0;
 static volatile bool everViewed = false;
-static char reportTopic[48], requestTopic[48];
+static char hostText[40], codeText[12], reportTopic[48], requestTopic[48];
 
-bool printerConfigured() { return BAMBU_IP[0] && BAMBU_SERIAL[0] && BAMBU_ACCESS_CODE[0]; }
+static bool complete(const Options& o) { return o.printerIp[0] && o.printerSerial[0] && o.printerCode[0]; }
+
+bool printerConfigured() { return complete(optionsNow()); }
 
 static void setStatus(bool connected, const char* msg) {
   xSemaphoreTake(lock, portMAX_DELAY);
@@ -184,16 +176,35 @@ static void printerTask(void*) {
   WiFiClientSecure net;
   net.setInsecure();                // the printer uses its own certificate
   PubSubClient mqtt(net);
-  mqtt.setServer(BAMBU_IP, 8883);
   mqtt.setBufferSize(32768);        // a full status report is large
   mqtt.setKeepAlive(30);
   mqtt.setSocketTimeout(5);
   mqtt.setCallback(onMessage);
+  Options cur;                      // the printer details in use
+  bool haveCur = false, tried = false;
   uint32_t triedMs = 0, askedMs = 0;
-  bool tried = false;
 
   for (;;) {
-    bool want = everViewed && millis() - lastViewMs < VIEW_GRACE_MS;
+    Options o = optionsNow();
+    if (!haveCur || strcmp(o.printerIp, cur.printerIp) || strcmp(o.printerSerial, cur.printerSerial) ||
+        strcmp(o.printerCode, cur.printerCode)) {
+      haveCur = true;                // the details were changed on the screen: start afresh
+      cur = o;
+      if (mqtt.connected()) mqtt.disconnect();
+      net.stop();
+      snprintf(hostText, sizeof hostText, "%s", o.printerIp);
+      snprintf(codeText, sizeof codeText, "%s", o.printerCode);
+      snprintf(reportTopic, sizeof reportTopic, "device/%s/report", o.printerSerial);
+      snprintf(requestTopic, sizeof requestTopic, "device/%s/request", o.printerSerial);
+      mqtt.setServer(hostText, 8883);
+      tried = false;
+      xSemaphoreTake(lock, portMAX_DELAY);
+      state = PrinterState();
+      snprintf(state.status, sizeof state.status, "Connecting to printer");
+      xSemaphoreGive(lock);
+    }
+
+    bool want = complete(o) && everViewed && millis() - lastViewMs < VIEW_GRACE_MS;
     if (!want) {
       if (mqtt.connected()) mqtt.disconnect();
       net.stop();
@@ -218,7 +229,7 @@ static void printerTask(void*) {
       if (!state.status[0]) setStatus(false, "Connecting to printer");
       char id[24];
       snprintf(id, sizeof id, "radar-%08x", (unsigned)esp_random());
-      if (mqtt.connect(id, "bblp", BAMBU_ACCESS_CODE)) {
+      if (mqtt.connect(id, "bblp", codeText)) {
         mqtt.subscribe(reportTopic);
         askForEverything(mqtt);
         askedMs = millis();
@@ -244,17 +255,13 @@ static void printerTask(void*) {
 }
 
 void printerBegin() {
-  if (!printerConfigured()) return;
   lock = xSemaphoreCreateMutex();
-  snprintf(reportTopic, sizeof reportTopic, "device/%s/report", BAMBU_SERIAL);
-  snprintf(requestTopic, sizeof requestTopic, "device/%s/request", BAMBU_SERIAL);
-  snprintf(state.status, sizeof state.status, "Connecting to printer");
   xTaskCreatePinnedToCore(printerTask, "printer", 16384, nullptr, 1, nullptr, 0);
 }
 
 PrinterState printerNow() {
   PrinterState s;
-  if (!printerConfigured() || !lock) return s;
+  if (!lock || !printerConfigured()) return s;
   lastViewMs = millis();
   everViewed = true;
   xSemaphoreTake(lock, portMAX_DELAY);
