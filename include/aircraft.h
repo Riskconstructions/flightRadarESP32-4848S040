@@ -1,4 +1,5 @@
 #pragma once
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <vector>
@@ -25,6 +26,16 @@ struct Aircraft {
   bool glider = false;
   bool fromOgn = false;             // Open Glider Network (FLARM and similar)
   uint32_t fixMs = 0;               // millis() when the position was true
+
+  // Extra ADS-B detail, shown on the full details screen. NO_VALUE or NAN when not sent.
+  char category[4] = "";            // emitter category, e.g. "A3"
+  int32_t iasKt = NO_VALUE, tasKt = NO_VALUE;
+  int32_t navAltFt = NO_VALUE;      // altitude selected on the autopilot or FMS
+  int32_t messages = NO_VALUE;      // messages the receiver has heard from it
+  float mach = NAN, magHeading = NAN, roll = NAN, navQnh = NAN;
+  float windDir = NAN, windKt = NAN, oatC = NAN, rssi = NAN;
+  bool military = false;
+  char navModes[40] = "";           // e.g. "autopilot, vnav, tcas"
 
   // Best available name. A glider-network aircraft with no published
   // registration is shown only by what it is, e.g. "Glider".

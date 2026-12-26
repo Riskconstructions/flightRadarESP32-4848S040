@@ -83,7 +83,10 @@ bool parseAircraft(const char* json, size_t len, uint32_t nowMs, std::vector<Air
   JsonObject f = filter["ac"].add<JsonObject>();
   for (const char* key : { "hex", "flight", "r", "t", "desc", "ownOp", "squawk", "category", "lat", "lon",
                            "track", "true_heading", "alt_baro", "alt_geom", "gs",
-                           "baro_rate", "geom_rate", "seen_pos" })
+                           "baro_rate", "geom_rate", "seen_pos",
+                           "ias", "tas", "mach", "mag_heading", "roll", "nav_altitude_mcp",
+                           "nav_altitude_fms", "nav_qnh", "nav_modes", "wd", "ws", "oat", "rssi",
+                           "messages", "dbFlags" })
     f[key] = true;
 
 #ifdef ARDUINO
@@ -110,6 +113,7 @@ bool parseAircraft(const char* json, size_t len, uint32_t nowMs, std::vector<Air
     copyText(a.desc, j["desc"]);
     copyText(a.owner, j["ownOp"]);
     copyText(a.squawk, j["squawk"]);
+    copyText(a.category, j["category"]);
     a.glider = j["category"] == "B1" || !strcmp(a.type, "GLID");
     a.lat = j["lat"];
     a.lon = j["lon"];
@@ -121,6 +125,27 @@ bool parseAircraft(const char* json, size_t len, uint32_t nowMs, std::vector<Air
     a.track = j["track"].is<float>() ? j["track"].as<float>()
                                      : (j["true_heading"] | NO_TRACK);
     a.fixMs = nowMs - (uint32_t)(age * 1000);
+
+    a.iasKt = number(j["ias"]);
+    a.tasKt = number(j["tas"]);
+    a.navAltFt = number(j["nav_altitude_mcp"].is<float>() ? j["nav_altitude_mcp"] : j["nav_altitude_fms"]);
+    a.messages = number(j["messages"]);
+    a.mach = j["mach"] | NAN;
+    a.magHeading = j["mag_heading"] | NAN;
+    a.roll = j["roll"] | NAN;
+    a.navQnh = j["nav_qnh"] | NAN;
+    a.windDir = j["wd"] | NAN;
+    a.windKt = j["ws"] | NAN;
+    a.oatC = j["oat"] | NAN;
+    a.rssi = j["rssi"] | NAN;
+    a.military = ((int)(j["dbFlags"] | 0) & 1) != 0;
+    size_t n = 0;
+    for (JsonVariantConst m : j["nav_modes"].as<JsonArrayConst>()) {
+      const char* s = m | "";
+      if (!s[0]) continue;
+      n += snprintf(a.navModes + n, sizeof a.navModes - n, "%s%s", n ? ", " : "", s);
+      if (n >= sizeof a.navModes) break;
+    }
     out.push_back(a);
   }
   return true;

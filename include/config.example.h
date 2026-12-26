@@ -30,3 +30,15 @@
 // Both feeds allow personal, non-commercial use. adsb.fi's limit is one
 // request per second, so do not go below 2000.
 #define POLL_INTERVAL_MS   5000
+
+// ---- Bambu Lab A1 printer (optional) ----
+// Fill in all three to enable the printer screen (swipe left past the hourly
+// forecast). The board talks to the printer on your local network, so both must
+// be on the same Wi-Fi. Leave them empty to show a set-up message instead.
+// IP address and access code: on the printer, Settings > WLAN (or Network).
+// Serial number: Settings > Device, or the sticker on the printer.
+// If no data arrives, turn on LAN Only Mode (and Developer Mode if your
+// firmware has it) in the same menu.
+#define BAMBU_IP           ""      // e.g. "192.168.1.50"
+#define BAMBU_SERIAL       ""      // e.g. "0309DA123456789"
+#define BAMBU_ACCESS_CODE  ""      // 8 characters

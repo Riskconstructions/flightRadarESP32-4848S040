@@ -6,10 +6,12 @@
 #include "feed.h"
 #include "net.h"
 #include "ogn.h"
+#include "printer.h"
 #include "route.h"
 #include "settings.h"
 #include "setup_ui.h"
 #include "ui.h"
+#include "ui_extra.h"
 #include "weather.h"
 
 #ifndef SHOW_AIRFIELDS          // lets a config.h from the first version still work
@@ -30,8 +32,11 @@ static Preferences prefs;
 static std::vector<Aircraft> fromAdsb, fromOgn, aircraft;     // the last is what is shown
 static Source source = Source::Both;
 static int rangeIndex = 0;
-enum class Screen : uint8_t { Radar, Details, Weather, Setup };
+// Side by side: settings, radar, weather, hourly forecast, printer. The two
+// aircraft screens open from the radar.
+enum class Screen : uint8_t { Radar, Details, AircraftFull, Weather, Hourly, Printer, Setup };
 static Screen screen = Screen::Radar;
+static int hourlyPage = 0;
 static Aircraft selected;
 static uint32_t selectedSeenMs = 0;
 
@@ -63,14 +68,28 @@ static void openMissing() {
 }
 
 static void onTap(int x, int y) {
-  if (screen == Screen::Setup) {
-    setupTap(x, y);
-    return;
-  }
-  if (screen == Screen::Weather) return;
-  if (screen == Screen::Details) {
-    screen = Screen::Radar;
-    return;
+  switch (screen) {
+    case Screen::Setup:
+      setupTap(x, y);
+      return;
+    case Screen::Weather:
+      if (inBox(CHIP_RIGHT, x, y)) screen = Screen::Hourly;
+      return;
+    case Screen::Hourly:
+      if (inBox(CHIP_LEFT, x, y)) screen = Screen::Weather;
+      else if (inBox(CHIP_RIGHT, x, y)) screen = Screen::Printer;
+      else hourlyPage ^= 1;                                   // 1-12 or 13-24
+      return;
+    case Screen::Printer:
+      if (inBox(CHIP_LEFT, x, y)) screen = Screen::Hourly;
+      return;
+    case Screen::Details:
+      screen = inBox(CHIP_DETAILS, x, y, 4) ? Screen::AircraftFull : Screen::Radar;
+      return;
+    case Screen::AircraftFull:
+      screen = Screen::Radar;
+      return;
+    case Screen::Radar: break;
   }
   char hex[8];
   switch (radarHit(x, y, hex)) {
@@ -91,7 +110,6 @@ static void onTap(int x, int y) {
   }
 }
 
-// The screens sit side by side: settings, radar, weather.
 static void onSwipe(bool left) {
   switch (screen) {
     case Screen::Radar:
@@ -99,9 +117,20 @@ static void onSwipe(bool left) {
       else openSetup(SetupPage::Menu);
       break;
     case Screen::Weather:
-      if (!left) screen = Screen::Radar;
+      screen = left ? Screen::Hourly : Screen::Radar;
       break;
-    case Screen::Details: screen = Screen::Radar; break;      // any touch leaves the details
+    case Screen::Hourly:
+      screen = left ? Screen::Printer : Screen::Weather;
+      break;
+    case Screen::Printer:
+      if (!left) screen = Screen::Hourly;
+      break;
+    case Screen::Details:
+      screen = left ? Screen::AircraftFull : Screen::Radar;
+      break;
+    case Screen::AircraftFull:
+      screen = left ? Screen::Radar : Screen::Details;
+      break;
     case Screen::Setup: setupSwipe(left); break;
   }
 }
@@ -187,6 +216,7 @@ void setup() {
   ognBegin(source != Source::Adsb, RANGES[rangeIndex]);
   routeBegin();
   weatherBegin();
+  printerBegin();
   if (!wifiLogin().ssid[0]) openSetup(SetupPage::Networks);
   else if (!homeNow().set) openSetup(SetupPage::Cities);
   gestures = xQueueCreate(8, sizeof(Gesture));
@@ -224,12 +254,25 @@ void loop() {
   } else if (screen == Screen::Weather) {
     Weather w = weatherNow();
     drawWeather(canvas, w, millis());      // after weatherNow, so never earlier than its time stamp
-  } else if (screen == Screen::Details) {
+    drawChip(canvas, CHIP_RIGHT, "Hourly >");
+  } else if (screen == Screen::Hourly) {
+    Weather w = weatherNow();
+    drawHourly(canvas, w, hourlyPage, now);
+  } else if (screen == Screen::Printer) {
+    PrinterState ps = printerNow();
+    drawPrinter(canvas, ps, now);
+  } else if (screen == Screen::Details || screen == Screen::AircraftFull) {
     // Allow a few missed polls before calling it lost.
     int32_t unseen = (int32_t)(now - selectedSeenMs) / 1000;
     Route route;
     if (!selected.fromOgn) route = routeFor(selected.callsign);
-    drawDetails(canvas, selected, route, home.lat, home.lon, unseen > (selected.fromOgn ? 40 : 20) ? unseen : 0, now);
+    int32_t lost = unseen > (selected.fromOgn ? 40 : 20) ? unseen : 0;
+    if (screen == Screen::Details) {
+      drawDetails(canvas, selected, route, home.lat, home.lon, lost, now);
+      drawChip(canvas, CHIP_DETAILS, "Full details >");
+    } else {
+      drawAircraftFull(canvas, selected, route, home.lat, home.lon, lost, now);
+    }
   } else {
     const uint32_t turn = SWEEP_SECONDS * 1000;
     RadarInfo info;
